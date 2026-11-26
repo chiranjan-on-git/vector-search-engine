@@ -1,0 +1,23 @@
+[build-system]
+requires=["setuptools>=68","wheel"]
+build-backend="setuptools.build_meta"
+[project]
+name="vector-search-engine"
+version="1.0.0"
+description="From-scratch HNSW vector search with persistence and FastAPI"
+readme="README.md"
+requires-python=">=3.10"
+dependencies=["numpy>=1.24","fastapi>=0.110","uvicorn[standard]>=0.27","pydantic>=2.6"]
+[project.optional-dependencies]
+dev=["pytest>=8.0","httpx>=0.27","ruff>=0.4"]
+faiss=["faiss-cpu>=1.8.0"]
+[project.scripts]
+vector-search="vector_search.cli:main"
+[tool.setuptools.packages.find]
+where=["src"]
+[tool.pytest.ini_options]
+pythonpath=["src"]
+testpaths=["tests"]
+[tool.ruff]
+line-length=100
+target-version="py310"
