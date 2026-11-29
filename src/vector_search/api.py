@@ -23,6 +23,23 @@ async def lifespan(app):
     yield
     app.state.store.save(DATA_PATH)
 app = FastAPI(title="Vector Search Engine", version="1.0.0", lifespan=lifespan)
+
+@app.get("/")
+def root():
+    return {
+        "name": "Vector Search Engine",
+        "status": "running",
+        "version": "1.0.0",
+        "description": "HNSW-based approximate nearest-neighbor search engine",
+        "documentation": "/docs",
+        "health": "/health",
+        "endpoints": {
+            "insert_vectors": "POST /vectors",
+            "search": "POST /search",
+            "get_vector": "GET /vectors/{item_id}"
+        }
+    }
+
 def get_store():
     store = getattr(app.state, "store", None)
     if store is None:
