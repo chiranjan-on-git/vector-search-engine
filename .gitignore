@@ -1,7 +1,40 @@
+
+# Python virtual environments
 .venv/
+venv/
+env/
+
+# Python cache
 __pycache__/
-.pytest_cache/
-.ruff_cache/
 *.py[cod]
-data/
+.pytest_cache/
+.mypy_cache/
+
+# Node dependencies
+node_modules/
+frontend/node_modules/
+
+# Frontend build output
+dist/
+frontend/dist/
+build/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# macOS system files
 .DS_Store
+.AppleDouble
+
+# VS Code local settings
+.vscode/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Temporary files
+*.tmp
+*.swp
