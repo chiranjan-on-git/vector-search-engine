@@ -1,136 +1,186 @@
 # Vector Search Engine
 
-A small, runnable approximate-nearest-neighbor search service implementing **HNSW (Hierarchical Navigable Small World) from scratch** with NumPy. It includes vector + metadata storage, atomic disk persistence, a FastAPI REST API, tests, and a benchmark against an exact NumPy baseline. FAISS is an optional comparison dependency; it is not used by the HNSW implementation.
+A hands-on vector search project for building, querying, and benchmarking an approximate nearest-neighbour (ANN) index based on **HNSW** (Hierarchical Navigable Small World) graphs.
 
-## What is implemented
+The project currently includes a Python package, a benchmark runner, and a frontend. The benchmark compares approximate search against an exact NumPy squared-L2 baseline so that retrieval quality and query performance can be measured together.
 
-- HNSW multi-layer graph, randomized levels, greedy upper-layer traversal, `ef` beam search, bidirectional links, bounded neighbor lists, and a diversity-based neighbor-selection heuristic.
-- Squared Euclidean (L2) distance; input vectors are stored as `float32`.
-- String IDs and arbitrary JSON-compatible metadata.
-- Compressed `.npz` persistence with a temporary file + atomic replacement. Index graph, vectors, IDs, metadata, and RNG state are restored.
-- FastAPI endpoints: health, batch insert, nearest-neighbor search, and fetch by ID.
-- Exact brute-force search used as the ground-truth recall baseline.
+> **Project status:** experimental / actively developing. The measurements below are from local benchmark runs and should be treated as machine- and workload-specific, not as universal performance claims.
 
-**Scope:** this is an educational/small-service implementation, not a production database. It currently has no deletion, updates, sharding, authentication, or multi-process coordination. The index is single-writer; the in-process store uses a lock. Use one API worker because separate worker processes would each hold their own in-memory index.
+## What it does
 
-## macOS + VS Code setup
+- Stores fixed-dimensional vectors with IDs and metadata.
+- Builds an HNSW-style approximate nearest-neighbour index.
+- Searches for the `k` nearest vectors to a query.
+- Exposes an HTTP API documented with Swagger UI.
+- Benchmarks approximate results against exact NumPy squared-L2 top-k search.
+- Reports recall, latency percentiles, throughput, and index build time.
 
-1. Install Python 3.11 or 3.12 (Python 3.10+ is supported) and VS Code. In Terminal, check:
+## Current benchmark snapshot
 
-   ```bash
-   python3 --version
-   ```
-
-2. Unzip this project, then open the **`vector-search-engine`** folder in VS Code (`File → Open Folder…`).
-3. Open VS Code's integrated terminal (`Terminal → New Terminal`) and run:
-
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   python -m pip install --upgrade pip
-   pip install -e ".[dev]"
-   ```
-
-4. In VS Code, install Microsoft's **Python** extension if prompted. Choose `.venv/bin/python` as the interpreter (`Cmd+Shift+P` → `Python: Select Interpreter`).
-5. Run the tests:
-
-   ```bash
-   pytest -q
-   ```
-
-## Run the working demo
-
-This builds 1,000 random 128-dimensional vectors, persists the index, reloads it, and runs a query:
+Latest confirmed run:
 
 ```bash
-vector-search demo
+python scripts/benchmark.py \
+  --n 10000 \
+  --dim 128 \
+  --queries 200 \
+  --k 10 \
+  --m 24 \
+  --ef-construction 200 \
+  --ef-search 128
 ```
 
-The saved file is `data/demo.npz`. Run `vector-search demo --count 5000 --dim 128` to increase the sample size.
+Result:
 
-## Start the REST API
+| Metric | Result |
+|---|---:|
+| Dataset size | 10,000 vectors |
+| Vector dimension | 128 |
+| Queries | 200 |
+| Top-k | 10 |
+| HNSW `M` | 24 |
+| `ef_construction` | 200 |
+| `ef_search` | 128 |
+| Build time | 63,027.477 ms |
+| Recall@10 | 90.30% |
+| Average query latency | 2.4894 ms |
+| P50 latency | 2.4902 ms |
+| P95 latency | 2.5903 ms |
+| P99 latency | 2.6267 ms |
+| Throughput | 401.71 queries/sec |
+
+The exact NumPy squared-L2 implementation is the benchmark baseline. See [`docs/EXPERIMENT_LOG.md`](docs/EXPERIMENT_LOG.md) for the running experiment record and caveats.
+
+## Repository layout
+
+The repository currently has these top-level areas:
+
+```text
+.
+├── README.md
+├── pyproject.toml
+├── vector_search/          # Python package / search implementation
+├── scripts/
+│   └── benchmark.py        # Benchmark entry point
+├── frontend/               # Frontend application
+└── docs/
+    ├── API.md
+    ├── EXPERIMENT_LOG.md
+    └── ROADMAP.md
+```
+
+Exact module names and frontend commands may evolve as the project develops.
+
+## Setup (macOS)
+
+Open the repository folder in VS Code, then use its integrated terminal.
 
 ```bash
-uvicorn vector_search.api:app --reload
+# 1. Create and activate a virtual environment
+python3 -m venv .venv
+source .venv/bin/activate
+
+# 2. Upgrade packaging tools
+python -m pip install --upgrade pip
+
+# 3. Install the project
+python -m pip install -e .
 ```
 
-Open the interactive API docs at <http://127.0.0.1:8000/docs>.
+If the project defines development extras in `pyproject.toml`, install those separately using the extra name declared there. Do not assume an extra exists unless it is listed in that file.
 
-### Example: insert vectors and search
+## Run a benchmark
 
-The default API dimension is 128. The following Python snippet inserts 100 vectors and queries the first vector:
-
-```python
-import numpy as np
-import requests
-
-rng = np.random.default_rng(7)
-vectors = rng.normal(size=(100, 128)).astype(float).tolist()
-items = [
-    {"id": f"doc-{i}", "vector": vector, "metadata": {"category": "demo", "row": i}}
-    for i, vector in enumerate(vectors)
-]
-insert = requests.post("http://127.0.0.1:8000/vectors", json={"items": items})
-insert.raise_for_status()
-
-result = requests.post(
-    "http://127.0.0.1:8000/search",
-    json={"vector": vectors[0], "k": 5, "ef_search": 64},
-)
-result.raise_for_status()
-print(result.json())
-```
-
-Install `requests` in the active environment if you use this snippet (`pip install requests`). The API also exposes `GET /health` and `GET /vectors/{item_id}`. The index is loaded at startup and saved on graceful shutdown to `data/vectors.npz` by default. Configure it with environment variables before starting Uvicorn:
+From the repository root, with the virtual environment active:
 
 ```bash
-export VECTOR_DIM=128
-export VECTOR_STORE_PATH=data/vectors.npz
-uvicorn vector_search.api:app --reload
+python scripts/benchmark.py \
+  --n 10000 \
+  --dim 128 \
+  --queries 200 \
+  --k 10 \
+  --m 24 \
+  --ef-construction 200 \
+  --ef-search 128
 ```
 
-The vector dimension must match `VECTOR_DIM` when creating a new store. When loading an existing store, its saved dimension is authoritative.
-
-## Benchmark
-
-Run the default 10,000-vector / 128-dimension benchmark:
+Change one parameter at a time when investigating its effect. For example, to test whether a more thoroughly constructed graph improves recall at the same query-time search effort:
 
 ```bash
-python scripts/benchmark.py
+python scripts/benchmark.py \
+  --n 10000 \
+  --dim 128 \
+  --queries 200 \
+  --k 10 \
+  --m 24 \
+  --ef-construction 400 \
+  --ef-search 128
 ```
 
-Tune the search/build trade-off, for example:
+This is the next planned experiment, not a completed result.
 
-```bash
-python scripts/benchmark.py --count 10000 --dim 128 --queries 100 --k 10 --m 16 --ef-construction 200 --ef-search 100
-```
+## API
 
-The script reports build time, recall@k against exact NumPy top-k, and median/p95 query latency. With `--faiss`, it reports the same measurements for FAISS HNSW. Increase `ef_search` to generally improve recall at the cost of query time. `m` and `ef_construction` affect graph quality, memory, and build cost. Results depend on hardware, Python/NumPy versions, data distribution, and parameters; **the 90% recall@10 / 15 ms figure in the project brief is a target to measure, not a guaranteed result**.
+The local API has been observed in Swagger UI at:
 
-Optional comparison against FAISS HNSW using the same dataset and search parameters (FAISS is not used by this project's own index):
+- `GET /`
+- `GET /health`
+- `POST /vectors`
+- `POST /search`
+- `GET /vectors/{item_id}`
 
-```bash
-pip install -e ".[faiss]"
-python scripts/benchmark.py --faiss
-```
+When the API server is running, open `http://127.0.0.1:8000/docs` to inspect the live request and response schemas. Use the exact request field names shown by the running application: the documented add-vectors request uses an `items` array. Each item contains an `id`, a `vector`, and optional metadata. The service currently expects vectors with **128 dimensions** in the observed configuration.
 
-## REST API reference
+See [`docs/API.md`](docs/API.md) for request examples and known schema details.
 
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/health` | Status, vector count, and dimension |
-| `POST` | `/vectors` | Insert a batch of `{id, vector, metadata}` items |
-| `POST` | `/search` | Search with `{vector, k, ef_search}` |
-| `GET` | `/vectors/{item_id}` | Retrieve one vector and its metadata |
+## How to evaluate the index
 
-Example search body:
+The most important quality metric is **Recall@k**:
 
-```json
-{
-  "vector": [0.1, 0.2, 0.3],
-  "k": 10,
-  "ef_search": 64
-}
-```
+\[
+\operatorname{Recall@k} =
+\frac{1}{Q}\sum_{q=1}^{Q}
+\frac{|A_q \cap E_q|}{k}
+\]
 
-That example is illustrative only: its vector length must equal the index dimension (128 by default).
+where `A_q` is the approximate result set and `E_q` is the exact top-k result set for query `q`.
+
+Also track:
+
+- **Build time:** time required to construct the index.
+- **P50 / P95 / P99 latency:** typical and tail query latency.
+- **Throughput:** queries per second under the benchmark's measurement method.
+- **Memory usage:** currently a recommended addition to the benchmark suite.
+- **Dataset size and dimension:** results are not comparable if these differ.
+
+A higher `ef_search` generally spends more work exploring the graph at query time. A higher `M` generally increases graph connectivity and memory/build cost. `ef_construction` affects the effort spent building the graph. The best settings depend on the workload.
+
+## Reproducibility checklist
+
+For every benchmark, record:
+
+1. Git commit or code version.
+2. Machine and Python version.
+3. Dataset size, dimension, and generation method.
+4. Query count and `k`.
+5. `M`, `ef_construction`, and `ef_search`.
+6. Build time, recall, latency percentiles, and QPS.
+7. Whether the run was cold or warm, and whether other workloads were running.
+
+Run multiple repetitions before drawing conclusions. Small query batches can make latency and throughput noisy.
+
+## Current limitations / things to verify
+
+- The benchmark snapshot is from one local run; repeat it to estimate variance.
+- The API's vector dimension is 128 in the observed configuration. Confirm whether this is configurable in the current code.
+- The Swagger screenshots show the API surface, but not every response schema in readable detail. The live `/docs` page is the source of truth.
+- Do not compare results across different machines without recording hardware and software details.
+- Index memory, persistence/reload, concurrent query behavior, and filtered search should be measured or documented before making production-readiness claims.
+
+## Development direction
+
+See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the next milestones: benchmark reproducibility, memory profiling, Pareto analysis, graph inspection, and frontend experiment comparison.
+
+## License
+
+No license has been specified yet. Add a `LICENSE` file before distributing or accepting external contributions.
